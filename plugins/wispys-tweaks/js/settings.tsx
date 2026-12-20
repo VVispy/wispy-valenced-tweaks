@@ -15,7 +15,7 @@ const HIDES: [key: keyof TweaksSettings, label: string, subLabel: string][] = [
 	[
 		'addServerButton',
 		'Add Server Button',
-		'Add a Server button at the bottom of the server list',
+		'Add a Server button at the bottom of the server list, and the Wumpus shown when every server is hidden',
 	],
 	[
 		'nitroLockedEmojis',
