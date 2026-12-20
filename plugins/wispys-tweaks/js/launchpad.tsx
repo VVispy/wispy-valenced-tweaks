@@ -4,6 +4,10 @@ import {
 	lookupModuleWithImportedPath,
 } from '@valenced/discord/utils/modules/finders'
 import { JsonStorageUpdateMode } from '@valenced/json-storage'
+import {
+	getModuleDependencies,
+	isModuleInitialized,
+} from '@valenced/modules/metro'
 import { instead } from '@valenced/patcher'
 import { beforeJSX, insteadJSX } from '@valenced/react/jsx-runtime'
 import { lookupGeneratedIconComponent } from '@valenced/utils/discord'
@@ -14,8 +18,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
-import { DEFAULTS } from './defaults'
-import { getSettings } from './lib/state'
+import { getSettings, useSettings } from './lib/state'
 import type { PluginApi } from '@valenced/plugins/types'
 import type * as React from 'react'
 import type { TweaksSettings } from './types'
@@ -202,14 +205,59 @@ function disableLaunchPadGesture(
 		: cloneElement(node, undefined, nextChildren)
 }
 
+const LAUNCHPAD_PATH = 'modules/launchpad/native/'
+const SHOW_LAUNCHPAD_PATH = `${LAUNCHPAD_PATH}showLaunchPad.tsx`
+const WRAPPER_PATH = `${LAUNCHPAD_PATH}LaunchPadWrapper.tsx`
+const PULL_TAB_PATH = `${LAUNCHPAD_PATH}LaunchPadPullTab.tsx`
+
+declare const __r: (id: number) => unknown
+
+type ShowLaunchPadModule = { default(): void }
+
+let showLaunchPadModule: ShowLaunchPadModule | undefined
+let reportError: (error: unknown) => void = () => {}
+
+function findShowLaunchPad() {
+	showLaunchPadModule ??=
+		lookupModuleWithImportedPath<ShowLaunchPadModule>(SHOW_LAUNCHPAD_PATH)[0]
+	return showLaunchPadModule
+}
+
+// Runs the dependencies of a module that Discord hasn't required yet.
+function requireDependencies(path: string) {
+	const id = lookupModuleWithImportedPath(path)[1]
+	if (typeof id !== 'number') return
+	for (const dep of getModuleDependencies(id) ?? []) {
+		if (dep == null || isModuleInitialized(dep)) continue
+		try {
+			__r(dep)
+		} catch (error) {
+			reportError(error)
+		}
+	}
+}
+
+// Discord only requires showLaunchPad lazily, from the launchpad's pull tab, and a module's path is unknown until
+// it first runs. This plugin hides the pull tab, so nothing would load it: load the pull tab, then its imports.
+function loadShowLaunchPad() {
+	if (findShowLaunchPad()) return
+	requireDependencies(WRAPPER_PATH)
+	if (findShowLaunchPad()) return
+	requireDependencies(PULL_TAB_PATH)
+	findShowLaunchPad()
+}
+
 function showLaunchpad() {
 	setLaunchpadOpen(true)
 	setTimeout(() => {
 		if (!lastLaunchpadVisible) setLaunchpadOpen(false)
 	}, 500)
-	lookupModuleWithImportedPath<{ default(): void }>(
-		'modules/launchpad/native/showLaunchPad.tsx',
-	)[0]?.default()
+	loadShowLaunchPad()
+	if (!showLaunchPadModule) {
+		reportError('Opening the launchpad is unavailable.')
+		return
+	}
+	showLaunchPadModule.default()
 	const search = launchpadSearch?.current
 	if (search) focusSearch(search)
 	else focusUntil = Date.now() + 1000
@@ -229,7 +277,7 @@ export function patchLaunchpad({
 	cleanup(
 		getModuleWithImportedPath<{
 			LAUNCH_PAD_SPRING_CONFIG?: { duration?: number }
-		}>('modules/launchpad/native/LaunchPadConstants.tsx', module => {
+		}>(`${LAUNCHPAD_PATH}LaunchPadConstants.tsx`, module => {
 			spring = module.LAUNCH_PAD_SPRING_CONFIG
 			if (!spring) plugin.reportError('Launchpad animation is unavailable.')
 			skipAnimation()
@@ -241,22 +289,28 @@ export function patchLaunchpad({
 			else if ('instantLaunchpad' in update) plugin.requireReload()
 		}),
 	)
+	reportError = error => plugin.reportError(error)
 	cleanup(() => {
 		launchpadOpen = false
 		lastLaunchpadVisible = false
 		launchpadOpenListeners.clear()
+		launchpadSearch = undefined
+		focusedSearch = undefined
+		focusUntil = 0
+		showLaunchPadModule = undefined
+		reportError = () => {}
 	})
 	cleanup(
 		getModuleWithImportedPath<{
 			default(props: Record<string, unknown>): React.ReactNode
-		}>('modules/launchpad/native/LaunchPadContainer.tsx', module => {
+		}>(`${LAUNCHPAD_PATH}LaunchPadContainer.tsx`, module => {
 			const LaunchPadContainer = module.default
 			if (typeof LaunchPadContainer !== 'function') {
 				plugin.reportError('Launchpad container is unavailable.')
 				return
 			}
 			function PatchedLaunchPadContainer(props: Record<string, unknown>) {
-				const { showLaunchpad } = { ...DEFAULTS, ...jsonStorage.use() }
+				const { showLaunchpad } = useSettings()
 				const open = useLaunchpadOpen()
 				const disabledGestureRef = useRef<DisabledGestureCache | null>(null)
 				const tree = LaunchPadContainer(props)
@@ -273,11 +327,14 @@ export function patchLaunchpad({
 	cleanup(
 		getModuleWithImportedPath<{
 			default: React.ComponentType<{ launchPadType?: string }>
-		}>('modules/launchpad/native/LaunchPadWrapper.tsx', module => {
+		}>(WRAPPER_PATH, module => {
 			if (typeof module.default !== 'function') {
 				plugin.reportError('Launchpad wrapper is unavailable.')
 				return
 			}
+			// After the wrapper finishes loading, so its own imports come first.
+			const timer = setTimeout(loadShowLaunchPad)
+			cleanup(() => clearTimeout(timer))
 			cleanup(
 				beforeJSX(module.default, args => {
 					const [type, props] = args
@@ -295,8 +352,11 @@ export function patchLaunchpad({
 	cleanup(
 		getModuleWithImportedPath<{
 			default: { type(props: object): React.ReactNode }
-		}>('modules/launchpad/native/LaunchPad.tsx', module => {
-			if (typeof module.default?.type !== 'function') return
+		}>(`${LAUNCHPAD_PATH}LaunchPad.tsx`, module => {
+			if (typeof module.default?.type !== 'function') {
+				plugin.reportError('Launchpad search focusing is unavailable.')
+				return
+			}
 			cleanup(
 				instead(module.default, 'type', function (args, original) {
 					const launchpad = Reflect.apply(original, this, args)
@@ -339,7 +399,7 @@ export function patchLaunchpad({
 				}
 				cleanup(
 					instead(module.default, 'type', function (args, original) {
-						const settings = { ...DEFAULTS, ...jsonStorage.use() }
+						const settings = useSettings()
 						const notification = Reflect.apply(original, this, args)
 						if (notification == null) return notification
 						const variant = args[0].hasNameplate
