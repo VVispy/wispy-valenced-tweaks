@@ -1,4 +1,4 @@
-import { onImportedPath, safeInstead } from '../modules'
+import { onImportedPath, reportUnavailable, safeInstead } from '../modules'
 import { getSettings } from '../state'
 import type { PluginCleanupApi } from '@valenced/plugins/types'
 
@@ -12,8 +12,10 @@ export function patchNitroLockedEmojis(cleanup: PluginCleanupApi): void {
 			if (
 				typeof utils?.getEmojiUnavailableReasons !== 'function' ||
 				typeof utils.isEmojiPremiumLocked !== 'function'
-			)
+			) {
+				reportUnavailable('Hiding Nitro-locked reaction emojis')
 				return
+			}
 			cleanup(
 				safeInstead(
 					utils,

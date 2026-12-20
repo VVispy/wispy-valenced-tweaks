@@ -1,13 +1,6 @@
 import { getModuleWithImportedPath } from '@valenced/discord/utils/modules/finders'
-import { getModules } from '@valenced/modules/finders'
-import {
-	withName,
-	withoutProps,
-	withProps,
-} from '@valenced/modules/finders/filters'
 import { instead } from '@valenced/patcher'
-import { afterJSX, insteadJSX } from '@valenced/react/jsx-runtime'
-import type { Filter } from '@valenced/modules/finders/filters'
+import { insteadJSX } from '@valenced/react/jsx-runtime'
 import type { PluginCleanupApi } from '@valenced/plugins/types'
 import type { ElementType } from 'react'
 
@@ -17,15 +10,13 @@ export function initModules(report: (error: unknown) => void) {
 	reportError = report
 }
 
-export const getDefaultNameFilter = withName
-export const getPropsFilter = withProps
+/** Reports that a tweak can't apply, because Discord's code has changed. */
+export function reportUnavailable(what: string) {
+	reportError?.(`${what} is unavailable.`)
+}
+
 export const safeInstead = instead
 export const safeInsteadJSX = insteadJSX
-export const safeAfterJSX = afterJSX
-
-export function getProfileFrameComponentFilter() {
-	return withName('ProfileFrame').and(withoutProps('fromServer'))
-}
 
 function isComponent(value: unknown): value is ElementType {
 	if (typeof value === 'function') return true
@@ -45,29 +36,6 @@ export function resolveComponent(exports: unknown): ElementType | undefined {
 		return exports.default
 	if ('type' in exports && isComponent(exports.type)) return exports.type
 	return undefined
-}
-
-export function onModule<T = any>(
-	filter: Filter,
-	cb: (namespace: T, id: number) => void,
-): () => void {
-	let disposed = false
-	const unsubscribe = getModules(
-		filter,
-		(namespace: T, id) => {
-			if (disposed) return
-			try {
-				cb(namespace, id)
-			} catch (error) {
-				reportError(error)
-			}
-		},
-		{ returnNamespace: true },
-	)
-	return () => {
-		disposed = true
-		unsubscribe()
-	}
 }
 
 export function onImportedPath<T = any>(
@@ -107,6 +75,8 @@ export function onComponentPatch(
 	cleanup: PluginCleanupApi,
 	path: string,
 	hook: (args: any[], jsx: any) => any,
+	/** What the patch affects, for the error when the component is never found. */
+	what: string,
 ): void {
 	const seen = new Set<any>()
 	let disposed = false
@@ -126,7 +96,11 @@ export function onComponentPatch(
 	}
 
 	function schedule(exports: any, attempt: number) {
-		if (disposed || attempt >= 10) return
+		if (disposed) return
+		if (attempt >= 10) {
+			if (!seen.size) reportUnavailable(what)
+			return
+		}
 		timer = setTimeout(() => {
 			timer = undefined
 			if (disposed) return

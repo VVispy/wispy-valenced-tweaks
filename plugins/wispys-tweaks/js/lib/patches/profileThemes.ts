@@ -1,10 +1,5 @@
 import { Stores } from '@valenced/discord/flux'
-import {
-	getPropsFilter,
-	onImportedPath,
-	onModule,
-	safeInstead,
-} from '../modules'
+import { onImportedPath, reportUnavailable, safeInstead } from '../modules'
 import { getSettings } from '../state'
 import type { PluginCleanupApi } from '@valenced/plugins/types'
 
@@ -43,10 +38,13 @@ export function patchProfileThemes(cleanup: PluginCleanupApi): void {
 	}
 
 	cleanup(
-		onModule<TokensModule>(
-			getPropsFilter('RawColor', 'SemanticColor'),
+		onImportedPath<TokensModule>(
+			'../discord_common/js/packages/tokens/native.tsx',
 			module => {
-				tokens = module
+				const { colors, internal } = module?.default ?? {}
+				if (colors && typeof internal?.resolveSemanticColor === 'function')
+					tokens = module
+				else reportUnavailable('Profile themes (app theme colors)')
 			},
 		),
 	)
@@ -54,7 +52,14 @@ export function patchProfileThemes(cleanup: PluginCleanupApi): void {
 	cleanup(
 		onImportedPath<any>('modules/user_profile/DisplayProfile.tsx', ns => {
 			const proto = ns?.default?.prototype
-			if (!proto) return
+			if (
+				!proto ||
+				typeof proto.hasThemeColors !== 'function' ||
+				typeof proto.getPreviewThemeColors !== 'function'
+			) {
+				reportUnavailable('Profile themes')
+				return
+			}
 			const primary = Object.getOwnPropertyDescriptor(proto, 'primaryColor')
 			if (primary?.get) {
 				const original = primary.get
@@ -96,8 +101,10 @@ export function patchProfileThemes(cleanup: PluginCleanupApi): void {
 		onImportedPath<any>(
 			'modules/profile_customization/native/ProfileCustomizationUtils.tsx',
 			ns => {
-				if (typeof ns?.useUserProfileBannerBackgroundColor !== 'function')
+				if (typeof ns?.useUserProfileBannerBackgroundColor !== 'function') {
+					reportUnavailable('Profile themes (banner strip color)')
 					return
+				}
 				cleanup(
 					safeInstead(
 						ns,

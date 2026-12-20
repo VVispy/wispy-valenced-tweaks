@@ -14,11 +14,13 @@ export function patchAddServerButton(cleanup: PluginCleanupApi): void {
 		cleanup,
 		'modules/guilds_bar/native/GuildsBarCreateJoinButton.tsx',
 		hide,
+		'Hiding the Add a Server button',
 	)
 	// The Wumpus the server list shows when every server is hidden.
 	onComponentPatch(
 		cleanup,
 		'modules/guilds_bar/native/GuildsBarItemEmptyNUX.tsx',
 		hide,
+		'Hiding the empty server list Wumpus',
 	)
 }

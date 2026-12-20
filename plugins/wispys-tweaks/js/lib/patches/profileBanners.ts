@@ -1,4 +1,4 @@
-import { onImportedPath, safeInstead } from '../modules'
+import { onImportedPath, reportUnavailable, safeInstead } from '../modules'
 import { getSettings } from '../state'
 import type { PluginCleanupApi } from '@valenced/plugins/types'
 
@@ -6,7 +6,10 @@ export function patchProfileBanners(cleanup: PluginCleanupApi): void {
 	cleanup(
 		onImportedPath<any>('modules/user_profile/DisplayProfile.tsx', ns => {
 			const proto = ns?.default?.prototype
-			if (typeof proto?.getBannerURL !== 'function') return
+			if (typeof proto?.getBannerURL !== 'function') {
+				reportUnavailable('Hiding profile banners')
+				return
+			}
 			cleanup(
 				safeInstead(
 					proto,
