@@ -2,10 +2,10 @@
 	"format": 1,
 	"id": "wispy.tweaks",
 	"name": "Wispy's Tweaks",
-	"description": "Adds a Launchpad shortcut to the You bar and hides profile banners, profile themes, the Add a Server button and Nitro-locked reaction emojis.",
+	"description": "Adds a Launchpad shortcut to the You bar and hides profile banners, profile themes, the Add a Server button (and its Wumpus when every server is hidden) and Nitro-locked reaction emojis.",
 	"author": "Wispy (https://github.com/VVispy \"GitHub\")",
 	"icon": "MagicWandIcon",
-	"version": "1.1.1",
+	"version": "1.1.7",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1 <2"
